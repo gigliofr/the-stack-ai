@@ -32,13 +32,14 @@ Variabili d'ambiente:
 | `HOST` | `0.0.0.0` | |
 | `MCP_PATH` | `/mcp` | Usa un percorso difficile da indovinare (es. `/mcp-<stringa-casuale>`) se l'endpoint è pubblico |
 | `ALLOWED_HOSTS` | vuoto | Hostname pubblici separati da virgola, es. `mtg.geniuscrafters.it`. Senza, le richieste con un altro `Host` vengono rifiutate (421) |
+| `MCP_API_KEY` | vuoto | **Obbligatoria in produzione.** Chiave richiesta su ogni chiamata MCP come `Authorization: Bearer <chiave>` o `X-API-Key: <chiave>` (`/health` resta libero). Se vuota il server avvisa e accetta tutto |
 | `SCRYFALL_USER_AGENT` | `TheStackMTG/0.2 (...)` | Scryfall richiede uno User-Agent identificabile |
 
 ## Deploy su Coolify
 
 1. Nuova risorsa da repository GitHub `gigliofr/the-stack-ai`, build pack **Dockerfile**.
 2. Porta esposta `8080`, dominio per esempio `https://mtg.geniuscrafters.it`.
-3. Variabili: `ALLOWED_HOSTS=mtg.geniuscrafters.it`, `MCP_PATH=/mcp-<stringa-casuale>`.
+3. Variabili: `ALLOWED_HOSTS=mtg.geniuscrafters.it`, `MCP_PATH=/mcp-<stringa-casuale>`, `MCP_API_KEY=<chiave-casuale>`.
 4. Verifica: `https://mtg.geniuscrafters.it/health`.
 
 L'immagine (`python:3.12-slim`) è multi-arch e gira anche su Raspberry Pi.
@@ -46,8 +47,12 @@ L'immagine (`python:3.12-slim`) è multi-arch e gira anche su Raspberry Pi.
 ## Collegamento a Claude
 
 Su claude.ai: **Customize > Connectors > Add > Custom > Web**, poi incolla l'URL completo,
-per esempio `https://mtg.geniuscrafters.it/mcp-<stringa-casuale>`. Il piano Free consente un
+per esempio `https://mtg.geniuscrafters.it/mcp-<stringa-casuale>`, autenticazione **Nessun accesso**
+e, in **Intestazioni della richiesta**, `Authorization` = `Bearer <chiave>`. Il piano Free consente un
 connettore personalizzato.
+
+Se Cloudflare applica un geo-block, serve un'eccezione per gli IP in uscita di Anthropic
+(`160.79.104.0/21`) limitata a questo hostname.
 
 Claude si collega dal cloud di Anthropic, quindi il server deve essere raggiungibile da internet
 (non funziona con `localhost`).

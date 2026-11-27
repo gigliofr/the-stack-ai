@@ -8,11 +8,13 @@ Tools:
 
 Run locally:   python -m src.mcp_server
 Environment:   HOST (0.0.0.0), PORT (8080), MCP_PATH (/mcp),
-               ALLOWED_HOSTS (comma-separated public hostnames, e.g. mtg.example.com)
+               ALLOWED_HOSTS (comma-separated public hostnames, e.g. mtg.example.com),
+               MCP_API_KEY (required secret: 'Authorization: Bearer <key>' or 'X-API-Key')
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 from typing import Any
 
@@ -169,11 +171,36 @@ async def health(_request):  # noqa: ANN001 - Starlette request
     return JSONResponse({"status": "ok", "rules_effective_date": get_index().effective_date})
 
 
-def main() -> None:
-    import uvicorn
+class ApiKeyMiddleware:
+    """Require a shared secret on every MCP request (health check stays open).
 
+    Accepted as ``Authorization: Bearer <key>`` or ``X-API-Key: <key>``.
+    Disabled when MCP_API_KEY is empty, so local runs stay simple.
+    """
+
+    def __init__(self, app, api_key: str, protected_prefix: str) -> None:  # noqa: ANN001
+        self.app = app
+        self.api_key = api_key.encode()
+        self.prefix = protected_prefix
+
+    async def __call__(self, scope, receive, send):  # noqa: ANN001
+        if scope["type"] == "http" and self.api_key and scope.get("path", "").startswith(self.prefix):
+            headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+            supplied = headers.get("x-api-key", "")
+            auth = headers.get("authorization", "")
+            if not supplied and auth.lower().startswith("bearer "):
+                supplied = auth[7:].strip()
+            if not hmac.compare_digest(supplied.encode(), self.api_key):
+                from starlette.responses import JSONResponse
+
+                response = JSONResponse({"error": "unauthorized"}, status_code=401)
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def build_app():  # noqa: ANN201 - Starlette/ASGI app
     host = os.environ.get("HOST", "0.0.0.0")
-    port = int(os.environ.get("PORT", "8080"))
     path = os.environ.get("MCP_PATH", "/mcp")
     allowed = [h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()]
     security = TransportSecuritySettings(
@@ -188,7 +215,17 @@ def main() -> None:
         transport_security=security,
         host=host,
     )
-    uvicorn.run(app, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")
+    return ApiKeyMiddleware(app, os.environ.get("MCP_API_KEY", ""), path)
+
+
+def main() -> None:
+    import uvicorn
+
+    host = os.environ.get("HOST", "0.0.0.0")
+    port = int(os.environ.get("PORT", "8080"))
+    if not os.environ.get("MCP_API_KEY"):
+        print("WARNING: MCP_API_KEY non impostata: l'endpoint MCP non richiede autenticazione.")
+    uvicorn.run(build_app(), host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")
 
 
 if __name__ == "__main__":

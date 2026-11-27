@@ -63,6 +63,13 @@ def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"data": data, "not_found": missing})
     if url.path == "/cards/search":
         query = q["q"]
+        if query.startswith("oracleid:"):
+            hit = next((c for c in CARDS.values() if c["oracle_id"] == query.split(":", 1)[1]), None)
+            return httpx.Response(200, json={"data": [hit], "total_cards": 1}) if hit else httpx.Response(404, json={})
+        if query == '!"Lightning Bolt" lang:it':
+            flavor = dict(CARDS["Lightning Bolt"], lang="it", printed_name="Emerita del Conflitto", flavor_name="X")
+            plain = dict(CARDS["Lightning Bolt"], lang="it", printed_name="Fulmine")
+            return httpx.Response(200, json={"data": [flavor, plain, plain], "total_cards": 3})
         for it_name, en_name in ITALIAN.items():
             if f'"{it_name}"' in query or f'!"{en_name}" lang:it' in query:
                 printing = dict(CARDS[en_name], lang="it", printed_name=it_name)
@@ -125,7 +132,8 @@ Sideboard
 def test_get_card_by_italian_name_returns_english_oracle_and_name_it():
     result = run(server.get_card("Fulmine", include_rulings=True))
     assert result["name"] == "Lightning Bolt"
-    assert result["name_it"] == "Fulmine"
+    assert result.get("lang", "en") == "en"  # canonical English card, not the Italian printing
+    assert result["name_it"] == "Fulmine"  # flavor-name printings ignored
     assert result["rulings"][0]["text"] == "A ruling."
 
 
@@ -157,3 +165,24 @@ def test_unknown_format_and_missing_cards():
     assert "error" in run(server.validate_deck("1 Sol Ring", "nonexistent"))
     result = run(server.validate_deck("1 Carta Inventata\n", "modern"))
     assert result["parsed"]["not_found"] == ["Carta Inventata"]
+
+
+# ------------------------------------------------------------- api key
+def test_api_key_required_on_mcp_path_but_not_health(monkeypatch):
+    from starlette.testclient import TestClient
+
+    monkeypatch.setenv("MCP_PATH", "/mcp-secret")
+    monkeypatch.setenv("MCP_API_KEY", "s3cret")
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "t", "version": "1"}}}
+    headers = {"Accept": "application/json, text/event-stream", "Host": "localhost"}
+    with TestClient(server.build_app(), base_url="http://localhost") as client:
+        assert client.get("/health").status_code == 200
+        assert client.post("/mcp-secret", json=init, headers=headers).status_code == 401
+        bad = dict(headers, Authorization="Bearer nope")
+        assert client.post("/mcp-secret", json=init, headers=bad).status_code == 401
+        ok = dict(headers, Authorization="Bearer s3cret")
+        assert client.post("/mcp-secret", json=init, headers=ok).status_code == 200
+        ok2 = dict(headers, **{"X-API-Key": "s3cret"})
+        assert client.post("/mcp-secret", json=init, headers=ok2).status_code == 200

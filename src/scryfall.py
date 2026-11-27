@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from collections import Counter
 from typing import Any
 
 import httpx
@@ -105,7 +106,7 @@ class ScryfallClient:
         return {"query_used": attempts[-1][0], "total_cards": 0, "cards": []}
 
     async def named(self, name: str) -> dict[str, Any] | None:
-        """Resolve a card by English (fuzzy) or Italian printed name. Returns the raw card."""
+        """Resolve a card by English (fuzzy) or Italian printed name. Returns the English card."""
         card = await self._request("GET", "/cards/named", params={"fuzzy": name})
         if card:
             return card
@@ -117,25 +118,29 @@ class ScryfallClient:
             if data and data.get("data"):
                 printing = data["data"][0]
                 oracle_id = printing.get("oracle_id")
-                # Return the English printing so oracle text and legalities are canonical.
-                english = await self._request("GET", "/cards/named",
-                                              params={"exact": printing.get("name")})
-                result = english or printing
-                if oracle_id and result.get("oracle_id") != oracle_id:
-                    result = printing
-                return result
+                if oracle_id:
+                    # Canonical English card for oracle text and legalities.
+                    english = await self._request("GET", "/cards/search",
+                                                  params={"q": f"oracleid:{oracle_id}", "unique": "cards"})
+                    if english and english.get("data"):
+                        return english["data"][0]
+                return printing
         return None
 
     async def italian_name(self, english_name: str) -> str | None:
+        """Most common Italian printed name (ignores Universes Beyond flavor-name printings)."""
         data = await self._request("GET", "/cards/search",
                                    params={"q": f'!"{english_name}" lang:it', "unique": "prints"})
         if not data or not data.get("data"):
             return None
+        names: Counter[str] = Counter()
         for printing in data["data"]:
+            if printing.get("flavor_name"):
+                continue
             printed = printing.get("printed_name") or _faces_join(printing, "printed_name")
             if printed:
-                return printed
-        return None
+                names[printed] += 1
+        return names.most_common(1)[0][0] if names else None
 
     async def rulings(self, card_id: str) -> list[dict[str, str]]:
         data = await self._request("GET", f"/cards/{card_id}/rulings")

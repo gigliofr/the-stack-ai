@@ -169,7 +169,7 @@ def _classify_commander_role(card: dict[str, Any]) -> dict[str, bool]:
     name_key = normalize_name(str(card.get("name") or ""))
 
     is_land = "land" in type_line
-    is_ramp = (
+    is_ramp = not is_land and (
         name_key in FAST_MANA_CARDS
         or "add {" in oracle
         or "search your library for" in oracle and "land" in oracle
@@ -218,7 +218,7 @@ def _estimate_power_level(deck_by_key: dict[str, dict[str, Any]]) -> dict[str, A
             combo_markers += count
 
         cmc = card.get("cmc")
-        if isinstance(cmc, (int, float)):
+        if isinstance(cmc, (int, float)) and "land" not in str(card.get("type_line") or "").lower():
             avg_cmc_sum += float(cmc) * count
             avg_cmc_count += count
 
