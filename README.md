@@ -1,0 +1,67 @@
+# The Stack MTG
+
+Strumenti per un agente specializzato in Magic: The Gathering, esposti come **server MCP**.
+Il ragionamento lo fa l'LLM (Claude o, in futuro, un modello locale); il server fornisce dati
+verificati e calcoli che non devono essere lasciati all'intuito del modello.
+
+| Strumento | Cosa fa | Fonte |
+| --- | --- | --- |
+| `search_cards` | Ricerca con sintassi Scryfall, privilegia le stampe italiane | Scryfall (live) |
+| `get_card` | Dettagli carta da nome inglese o italiano, `name_it`, ruling opzionali | Scryfall (live) |
+| `get_rule` | Regola per numero (`702.19`, `702.19b`, `903`) o termine del glossario | `docs/rules.txt` |
+| `search_rules` | Ricerca per parole chiave (BM25) in regole e glossario | `docs/rules.txt` |
+| `validate_deck` | Legalità, copie, dimensione, color identity, comandanti, composizione, power level | Scryfall + `src/game_engine.py` |
+
+Il server non usa embedding né dataset locali: occupa poche decine di MB di RAM.
+
+## Avvio locale
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-mcp.txt
+.venv\Scripts\python -m src.mcp_server
+```
+
+Il server ascolta su `http://127.0.0.1:8080/mcp` (health check su `/health`).
+
+Variabili d'ambiente:
+
+| Variabile | Default | Note |
+| --- | --- | --- |
+| `PORT` | `8080` | |
+| `HOST` | `0.0.0.0` | |
+| `MCP_PATH` | `/mcp` | Usa un percorso difficile da indovinare (es. `/mcp-<stringa-casuale>`) se l'endpoint è pubblico |
+| `ALLOWED_HOSTS` | vuoto | Hostname pubblici separati da virgola, es. `mtg.geniuscrafters.it`. Senza, le richieste con un altro `Host` vengono rifiutate (421) |
+| `SCRYFALL_USER_AGENT` | `TheStackMTG/0.2 (...)` | Scryfall richiede uno User-Agent identificabile |
+
+## Deploy su Coolify
+
+1. Nuova risorsa da repository GitHub `gigliofr/the-stack-ai`, build pack **Dockerfile**.
+2. Porta esposta `8080`, dominio per esempio `https://mtg.geniuscrafters.it`.
+3. Variabili: `ALLOWED_HOSTS=mtg.geniuscrafters.it`, `MCP_PATH=/mcp-<stringa-casuale>`.
+4. Verifica: `https://mtg.geniuscrafters.it/health`.
+
+L'immagine (`python:3.12-slim`) è multi-arch e gira anche su Raspberry Pi.
+
+## Collegamento a Claude
+
+Su claude.ai: **Customize > Connectors > Add > Custom > Web**, poi incolla l'URL completo,
+per esempio `https://mtg.geniuscrafters.it/mcp-<stringa-casuale>`. Il piano Free consente un
+connettore personalizzato.
+
+Claude si collega dal cloud di Anthropic, quindi il server deve essere raggiungibile da internet
+(non funziona con `localhost`).
+
+## Test
+
+```powershell
+.venv\Scripts\pip install pytest
+.venv\Scripts\python -m pytest tests
+```
+
+I test sono offline: Scryfall è simulato.
+
+## Pipeline storica (embedding + Streamlit)
+
+La pipeline originale con embedding e UI Streamlit è ancora presente (`requirements.txt`,
+`docs/pipeline.md`) ma non serve al server MCP.

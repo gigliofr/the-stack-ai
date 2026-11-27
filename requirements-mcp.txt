@@ -1,0 +1,4 @@
+# Dipendenze minime per il server MCP (niente torch / sentence-transformers)
+mcp>=2.3,<3
+httpx>=0.27
+uvicorn>=0.30

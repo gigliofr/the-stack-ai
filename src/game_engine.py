@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from src.query_knowledge import read_jsonl
 
@@ -335,7 +335,15 @@ def validate_deck(
     fmt: str,
     commander: str | None = None,
     dataset_path: str = "data/cards_light_en_it.jsonl",
+    resolver: Callable[[str], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
+    """Validate a deck.
+
+    ``resolver`` maps a card name to a card dict. When omitted, cards are
+    looked up in the local JSONL dataset at ``dataset_path``; the MCP server
+    passes a resolver backed by Scryfall so no local dataset is needed.
+    """
+    lookup = resolver or (lambda card_name: resolve_card(card_name, dataset_path))
     fmt_norm = normalize_name(fmt)
     if fmt_norm not in FORMAT_RULES:
         return {
@@ -361,7 +369,7 @@ def validate_deck(
         if not name or count <= 0:
             continue
 
-        card = resolve_card(name, dataset_path)
+        card = lookup(name)
         if card is None:
             unknown_cards.append(name)
             continue
@@ -408,7 +416,7 @@ def validate_deck(
             if len(commander_names) > 2:
                 errors.append("Puoi specificare al massimo due comandanti.")
             for name in commander_names[:2]:
-                resolved = resolve_card(name, dataset_path)
+                resolved = lookup(name)
                 if resolved is None:
                     errors.append(f"Comandante non trovato: {name}")
                     continue
