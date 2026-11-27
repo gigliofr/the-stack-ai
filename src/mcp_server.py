@@ -24,7 +24,7 @@ from mcp.types import ToolAnnotations
 
 from src.decklist import parse_decklist
 from src.game_engine import FORMAT_RULES, validate_deck as engine_validate_deck
-from src.rules_index import get_index
+from src.rules_index import get_index, start_auto_update
 from src.scryfall import ScryfallClient, ScryfallError, summarize, to_engine_card
 
 INSTRUCTIONS = """\
@@ -168,7 +168,9 @@ async def validate_deck(decklist: str, format: str = "commander", commander: str
 async def health(_request):  # noqa: ANN001 - Starlette request
     from starlette.responses import JSONResponse
 
-    return JSONResponse({"status": "ok", "rules_effective_date": get_index().effective_date})
+    index = get_index()
+    return JSONResponse({"status": "ok", "rules_effective_date": index.effective_date,
+                         "rules_source": index.source})
 
 
 class ApiKeyMiddleware:
@@ -223,6 +225,8 @@ def main() -> None:
 
     host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", "8080"))
+    if os.environ.get("RULES_AUTO_UPDATE", "1") != "0":
+        start_auto_update()
     if not os.environ.get("MCP_API_KEY"):
         print("WARNING: MCP_API_KEY non impostata: l'endpoint MCP non richiede autenticazione.")
     uvicorn.run(build_app(), host=host, port=port, proxy_headers=True, forwarded_allow_ips="*")

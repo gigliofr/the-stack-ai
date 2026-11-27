@@ -186,3 +186,39 @@ def test_api_key_required_on_mcp_path_but_not_health(monkeypatch):
         assert client.post("/mcp-secret", json=init, headers=ok).status_code == 200
         ok2 = dict(headers, **{"X-API-Key": "s3cret"})
         assert client.post("/mcp-secret", json=init, headers=ok2).status_code == 200
+
+
+# ---------------------------------------------------------- rules update
+def _rules_transport(text: str | None, link: str = "https://media.wizards.com/2026/downloads/MagicCompRules 20261114.txt"):
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "magic.wizards.com":
+            body = f'<a href="{link}">TXT</a>' if text is not None else "<html>no link</html>"
+            return httpx.Response(200, text=body)
+        if "MagicCompRules" in str(request.url):
+            return httpx.Response(200, content=text.encode("cp1252", errors="replace"))
+        return httpx.Response(404)
+    return httpx.MockTransport(handle)
+
+
+def test_rules_refresh_swaps_in_newer_version(monkeypatch):
+    import src.rules_index as ri
+
+    monkeypatch.setattr(ri, "_current", None)
+    bundled = ri.DEFAULT_RULES_PATH.read_text(encoding="utf-8")
+    newer = bundled.replace("effective as of February 27, 2026", "effective as of November 14, 2026")
+    status = ri.refresh_rules(transport=_rules_transport(newer))
+    assert "February 27, 2026 -> November 14, 2026" in status
+    assert ri.get_index().effective_date == "November 14, 2026"
+    assert ri.get_index().source == "downloaded"
+    assert ri.get_index().get_rule("702.19")["found"]
+    # same version again: no swap
+    assert "up to date" in ri.refresh_rules(transport=_rules_transport(newer))
+
+
+def test_rules_refresh_keeps_bundled_on_bad_download(monkeypatch):
+    import src.rules_index as ri
+
+    monkeypatch.setattr(ri, "_current", None)
+    assert "no TXT link" in ri.refresh_rules(transport=_rules_transport(None))
+    assert "incomplete" in ri.refresh_rules(transport=_rules_transport("garbage effective as of December 1, 2026"))
+    assert ri.get_index().source == "bundled"

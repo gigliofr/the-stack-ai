@@ -11,8 +11,12 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from functools import lru_cache
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
+
+import httpx
 
 DEFAULT_RULES_PATH = Path(__file__).resolve().parent.parent / "docs" / "rules.txt"
 
@@ -41,12 +45,14 @@ def _tokenize(text: str) -> list[str]:
 
 
 class RulesIndex:
-    def __init__(self, path: Path = DEFAULT_RULES_PATH) -> None:
-        raw = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    def __init__(self, path: Path = DEFAULT_RULES_PATH, text: str | None = None) -> None:
+        raw = (text if text is not None else path.read_text(encoding="utf-8")).replace("\r\n", "\n")
+        raw = raw.lstrip("\ufeff")
         self.effective_date = ""
         match = re.search(r"effective as of ([A-Z][a-z]+ \d{1,2}, \d{4})", raw)
         if match:
             self.effective_date = match.group(1)
+        self.source = "bundled" if text is None else "downloaded"
 
         lines = raw.split("\n")
         glossary_starts = [i for i, line in enumerate(lines) if line.strip() == "Glossary"]
@@ -169,6 +175,84 @@ class RulesIndex:
         ]
 
 
-@lru_cache(maxsize=1)
-def get_index(path: str = str(DEFAULT_RULES_PATH)) -> RulesIndex:
-    return RulesIndex(Path(path))
+# ------------------------------------------------------------ live updates
+RULES_PAGE = "https://magic.wizards.com/en/rules"
+TXT_LINK = re.compile(r'href="([^"]*MagicCompRules[^"]*\.txt)"', re.IGNORECASE)
+_lock = threading.Lock()
+_current: RulesIndex | None = None
+
+
+def effective(index: RulesIndex) -> datetime:
+    try:
+        return datetime.strptime(index.effective_date, "%B %d, %Y")
+    except ValueError:
+        return datetime.min
+
+
+def get_index() -> RulesIndex:
+    """Current rules index: the newest downloaded version, or the bundled file."""
+    global _current
+    with _lock:
+        if _current is None:
+            _current = RulesIndex(DEFAULT_RULES_PATH)
+        return _current
+
+
+def _decode(data: bytes) -> str:
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
+def download_latest(client: httpx.Client) -> str | None:
+    """Find the current Comprehensive Rules TXT link on Wizards' rules page and fetch it."""
+    page = client.get(RULES_PAGE)
+    page.raise_for_status()
+    match = TXT_LINK.search(page.text)
+    if not match:
+        return None
+    url = match.group(1).replace(" ", "%20")
+    if url.startswith("/"):
+        url = "https://magic.wizards.com" + url
+    response = client.get(url)
+    response.raise_for_status()
+    return _decode(response.content)
+
+
+def refresh_rules(transport: httpx.BaseTransport | None = None) -> str:
+    """Download the latest rules and swap them in if newer and well-formed. Returns a status line."""
+    global _current
+    current = get_index()
+    try:
+        with httpx.Client(timeout=30, follow_redirects=True, transport=transport,
+                          headers={"User-Agent": "TheStackMTG/0.2 (rules updater)"}) as client:
+            text = download_latest(client)
+    except httpx.HTTPError as exc:
+        return f"rules update failed: {exc}"
+    if not text:
+        return "rules update: no TXT link found on Wizards rules page"
+    try:
+        candidate = RulesIndex(text=text)
+    except Exception as exc:  # malformed document: keep what we have
+        return f"rules update: downloaded file not parseable ({exc})"
+    if len(candidate.rules) < 1000 or len(candidate.glossary) < 100:
+        return "rules update: downloaded file looks incomplete, ignored"
+    if effective(candidate) <= effective(current):
+        return f"rules up to date ({current.effective_date}, {current.source})"
+    with _lock:
+        _current = candidate
+    return f"rules updated: {current.effective_date} -> {candidate.effective_date}"
+
+
+def start_auto_update(interval_hours: float = 24) -> None:
+    """Refresh at startup and then periodically, in a daemon thread."""
+
+    def loop() -> None:
+        while True:
+            print(refresh_rules(), flush=True)
+            time.sleep(interval_hours * 3600)
+
+    threading.Thread(target=loop, name="rules-updater", daemon=True).start()
