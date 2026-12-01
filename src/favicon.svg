@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="The Stack MTG">
+  <defs>
+    <linearGradient id="ts-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#151d2e"/>
+      <stop offset="100%" stop-color="#080a12"/>
+    </linearGradient>
+    <linearGradient id="ts-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#ts-bg)"/>
+  <rect x="2" y="2" width="60" height="60" rx="13" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="2"/>
+  <!-- Livello inferiore dello Stack -->
+  <path d="M32 51 L11 40 L32 29 L53 40 Z" fill="#334155"/>
+  <!-- Livello intermedio dello Stack -->
+  <path d="M32 41 L11 30 L32 19 L53 30 Z" fill="#0ea5e9"/>
+  <!-- Livello superiore in risoluzione (Top of the Stack) -->
+  <path d="M32 31 L11 20 L32 9 L53 20 Z" fill="url(#ts-top)"/>
+  <circle cx="32" cy="20" r="3.2" fill="#080a12"/>
+</svg>

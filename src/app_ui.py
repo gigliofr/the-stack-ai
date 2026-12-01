@@ -83,7 +83,12 @@ BASIC_LAND_NAMES = {
 }
 
 
-st.set_page_config(page_title="The Stack", page_icon="🃏", layout="wide")
+PAGE_ICON_PATH = Path(__file__).with_name("favicon.svg")
+st.set_page_config(
+    page_title="The Stack",
+    page_icon=str(PAGE_ICON_PATH) if PAGE_ICON_PATH.exists() else "🃏",
+    layout="wide",
+)
 
 st.markdown(
     """
